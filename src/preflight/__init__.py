@@ -20,6 +20,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from .adapters import (
+    UnreadableArtifact,
     adapt_docs,
     adapt_queries,
     adapt_semantic,
@@ -65,6 +66,8 @@ __all__ = [
     "load_env", "adapt_semantic", "adapt_warehouse", "adapt_docs", "adapt_queries",
     # adapters (pure)
     "facts_from_semantic", "facts_from_warehouse", "facts_from_docs", "facts_from_queries",
+    # a definitions file that cannot be read or parsed (raised, never skipped)
+    "UnreadableArtifact",
     # source provenance (for citing findings back to path:line)
     "line_of_definition", "with_yaml_sources",
     # dbt MetricFlow dialect

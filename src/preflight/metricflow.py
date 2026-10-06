@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from .adapters import additivity, gate_text, line_of_definition
+from .adapters import UnreadableArtifact, additivity, gate_text, line_of_definition
 from .model import GroundingFact, Source
 from .scope import build_scope
 from .terms import claims_from_meta, meta_of, owner_from_meta
@@ -170,8 +170,8 @@ def load_metricflow(path: str | Path) -> list[GroundingFact]:
         try:
             text = f.read_text()
             docs = list(yaml.safe_load_all(text))
-        except (OSError, yaml.YAMLError):
-            continue
+        except (OSError, yaml.YAMLError) as e:
+            raise UnreadableArtifact(f, e) from e
         for doc in docs:
             if not isinstance(doc, dict):
                 continue

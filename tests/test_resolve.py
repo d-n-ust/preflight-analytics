@@ -216,3 +216,17 @@ def test_cube_measures_carry_their_meta_terms():
          "meta": {"owner": "Finance", "terms": [{"term": "marketing spend", "when": "always"}]}}]}]}
     (fact,) = facts_from_cube_yaml(doc)
     assert (fact.owner, fact.claims[0].when) == ("Finance", "always")
+
+
+# ── an unreadable file fails the scan instead of disappearing from it ──────────────────────────────
+def test_an_unparseable_metricflow_file_fails_loudly_instead_of_reporting_zero_findings(tmp_path, capsys):
+    """A `reading` containing ": " broke the YAML once, and the scan reported 0 findings."""
+    import pytest
+
+    from preflight import UnreadableArtifact
+    from preflight.cli import main
+    (tmp_path / "metrics.yml").write_text("metrics:\n  - name: x\n    reading: real customers: staff excluded\n")
+    with pytest.raises(UnreadableArtifact):
+        load_metricflow(tmp_path)
+    assert main(["scan", str(tmp_path), "--dialect", "metricflow"]) == 2
+    assert "cannot read" in capsys.readouterr().err

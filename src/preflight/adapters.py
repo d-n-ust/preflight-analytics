@@ -21,6 +21,17 @@ from .model import GroundingFact, Recovered, Source
 from .scope import build_scope
 
 
+class UnreadableArtifact(Exception):
+    """A definitions file that exists but cannot be read or parsed.
+
+    Raised rather than skipped: a scan that silently drops a file reports the rest of the layer as
+    clean, and "0 findings" from a layer that was never read is a false all-clear in CI."""
+
+    def __init__(self, path: object, reason: object):
+        super().__init__(f"cannot read {path}: {reason}")
+        self.path, self.reason = str(path), str(reason)
+
+
 # ── source provenance ────────────────────────────────────────────────────────────────────────────
 def _line_of(text: str, pattern: str) -> int | None:
     """1-based line of the first `pattern` match in `text`, or None. The building block for citing a

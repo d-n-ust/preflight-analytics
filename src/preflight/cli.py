@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
-from .adapters import load_env
+from .adapters import UnreadableArtifact, load_env
 from .cube import load_cube
 from .dbt_manifest import load_dbt_manifest
 from .dbt_sql import load_dbt_project
@@ -151,9 +151,10 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         facts = _LOADERS[args.dialect](args.env_dir)
-    except (FileNotFoundError, NotADirectoryError) as e:
+    except (FileNotFoundError, NotADirectoryError, UnreadableArtifact) as e:
         print(f"preflight: {e}", file=sys.stderr)     # a clean message, not a traceback, when the
         return 2                                       # artifact is missing (e.g. scanned before dbt parse)
+                                                       # or a file in it cannot be parsed: never "0 findings"
     findings = detect_collisions(facts, gate=args.gate)
     threshold = DANGER_RANK[args.min_danger]
     # An unresolved fork is never hidden by --min-danger: it fails, so it must be on screen.

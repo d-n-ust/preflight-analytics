@@ -23,6 +23,13 @@ All notable changes are documented here. The format follows
   metric's reading, for an agent to call at question time.
 
 ### Fixed
+- **An unreadable definitions file no longer disappears from the scan.** The MetricFlow and Cube
+  readers skipped any file they could not read or parse, so a layer with one broken YAML file
+  reported the rest as clean, and a layer that was entirely unreadable reported "0 findings": a false
+  all-clear in CI. Such a file now raises `UnreadableArtifact`, and `preflight scan` prints
+  `cannot read <path>: <reason>` and exits 2, as it does for a missing artifact. A directory scan
+  that previously passed because it silently skipped malformed YAML will now fail until the file is
+  fixed.
 - The MetricFlow adapter cited no source, so its findings had no `path:line`. Metrics and measures
   are now cited to the line that defines them, as the dbt adapters already did.
 

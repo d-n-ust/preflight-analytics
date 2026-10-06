@@ -17,7 +17,7 @@ import yaml
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
-from .adapters import additivity, entity_from_base, with_yaml_sources
+from .adapters import UnreadableArtifact, additivity, entity_from_base, with_yaml_sources
 from .model import GroundingFact
 from .scope import build_scope
 from .terms import claims_from_meta, meta_of, owner_from_meta
@@ -190,13 +190,13 @@ def load_cube(path: str | Path) -> list[GroundingFact]:
     for f in files:
         try:
             text = f.read_text()
-        except OSError:
-            continue
+        except OSError as e:
+            raise UnreadableArtifact(f, e) from e
         if f.suffix in (".yml", ".yaml"):
             try:
                 doc = yaml.safe_load(text)
-            except yaml.YAMLError:
-                continue
+            except yaml.YAMLError as e:
+                raise UnreadableArtifact(f, e) from e
             if isinstance(doc, dict):
                 # cite each fact to its source line — line_of_definition handles both the YAML list
                 # form (`name: x`) and the dict-keyed form; the JS parser's labels are keys too.

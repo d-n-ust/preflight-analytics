@@ -17,10 +17,11 @@ Danger = Literal["high", "medium", "low"]
 CollisionType = Literal[
     "DUPLICATE", "SCOPE_TRAP", "SIBLING", "CONCEPT_FORK",
     "DEFINITION_DIVERGENCE", "NAME_COLLISION", "GRAIN_MISMATCH", "VERSIONED_TWIN",
-    "FACT_TWIN",
+    "FACT_TWIN", "DECLARED_FORK", "INVALID_TERM",
 ]
 Layer = str            # semantic | warehouse | docs | queries
 Additivity = Literal["additive", "semi", "non"]
+Action = Literal["one", "show_all", "ask"]   # what a bare word resolves to: one metric, all, or ask
 
 # A parsed WHERE leaf: (column, kind, payload). kind ∈ {"set","cmp","raw"}; payload is a frozenset of
 # values for "set", or a normalised SQL string for "cmp"/"raw". A Scope is a sorted tuple of these.
@@ -59,6 +60,35 @@ class Source:
 
 
 @dataclass(frozen=True)
+class TermClaim:
+    """One business word a metric answers, declared in the metric's `meta.terms`, and when it answers.
+
+    The resolution of a fork is not written anywhere: it follows from what each member declares.
+    `when` is kept as written ("always", "for", "on_request", or anything else) so that an invalid
+    value can be reported in the author's own words rather than silently read as one of the three."""
+
+    term: str                          # the word, lowercased: "marketing spend"
+    synonyms: tuple[str, ...] = ()     # other words for the same term, lowercased
+    reading: str = ""                  # this metric's reading of the term, in plain words
+    when: str | None = None            # always | for | on_request; None when not declared
+    teams: tuple[str, ...] = ()        # for `when: {for: [...]}`: the teams it answers for, as written
+
+    @property
+    def words(self) -> tuple[str, ...]:
+        return (self.term, *self.synonyms)
+
+    def to_dict(self) -> dict:
+        d: dict = {"term": self.term, "when": self.when}
+        if self.synonyms:
+            d["synonyms"] = list(self.synonyms)
+        if self.reading:
+            d["reading"] = self.reading
+        if self.teams:
+            d["teams"] = list(self.teams)
+        return d
+
+
+@dataclass(frozen=True)
 class GroundingFact:
     """One thing an agent could read to ground a query on, normalised across artifact types.
 
@@ -82,6 +112,8 @@ class GroundingFact:
     derived: bool = False          # a ratio/derived metric that references other metrics, not rows
     recovered: Recovered | None = None
     source: Source | None = None   # file + line it was defined at, for citing findings back
+    owner: str | None = None       # `meta.owner`: the team accountable for the definition
+    claims: tuple[TermClaim, ...] = ()   # `meta.terms`: the business words it answers, and when
 
     @property
     def meaning(self) -> dict[str, str | None]:
@@ -114,17 +146,69 @@ class Item:
 
 
 @dataclass(frozen=True)
+class Outcome:
+    """What a bare question using a term resolves to, for one team (`team` None: anyone else)."""
+
+    team: str | None
+    action: Action
+    metrics: tuple[str, ...]           # the metrics that answer (for "ask": every reading offered)
+    readings: tuple[str, ...] = ()     # each metric's reading, in plain words, aligned with `metrics`
+
+    def to_dict(self) -> dict:
+        return {"team": self.team, "action": self.action, "metrics": list(self.metrics),
+                "readings": list(self.readings)}
+
+
+@dataclass(frozen=True)
+class Resolution:
+    """Whether a fork is settled by its members' `meta.terms`, and how.
+
+    `status` decides failure: an unresolved fork fails whatever its danger, a resolved one is
+    reported with its decision. `how` is "rule" (members share a term and each says when it answers)
+    or "vocabulary" (members answer different words, so no bare word reaches both)."""
+
+    status: Literal["resolved", "unresolved"]
+    how: str = ""                                      # rule | vocabulary | "" when unresolved
+    terms: tuple[str, ...] = ()                        # the shared words the decision is about
+    outcomes: tuple[tuple[str, tuple[Outcome, ...]], ...] = ()   # per shared term
+    problems: tuple[str, ...] = ()                     # why it is unresolved, in plain words
+    suggestions: tuple[tuple[str, str], ...] = ()      # (metric, a drafted `reading`) from the filters
+
+    def to_dict(self) -> dict:
+        d: dict = {"status": self.status, "how": self.how, "terms": list(self.terms)}
+        if self.outcomes:
+            d["outcomes"] = {t: [o.to_dict() for o in os] for t, os in self.outcomes}
+        if self.problems:
+            d["problems"] = list(self.problems)
+        if self.suggestions:
+            d["suggested_readings"] = dict(self.suggestions)
+        return d
+
+
+@dataclass(frozen=True)
 class Finding:
-    """A clustered collision: one concept, the facts that collide on it, and the danger call."""
+    """A clustered collision: one concept, the facts that collide on it, and the danger call.
+
+    `resolution` is None when the project declares no `meta.terms` anywhere (behaviour is then exactly
+    as before) or when the finding is not a fork between metrics."""
 
     type: CollisionType
     danger: Danger
     note: str
     items: tuple[Item, ...]
+    resolution: Resolution | None = None
+
+    @property
+    def fails(self) -> bool:
+        """Unresolved, or never examined for resolution. A resolved fork is reported, not failed."""
+        return self.resolution is None or self.resolution.status == "unresolved"
 
     def to_dict(self) -> dict:
-        return {"type": self.type, "danger": self.danger, "note": self.note,
-                "items": [it.to_dict() for it in self.items]}
+        d: dict = {"type": self.type, "danger": self.danger, "note": self.note,
+                   "items": [it.to_dict() for it in self.items]}
+        if self.resolution is not None:
+            d["resolution"] = self.resolution.to_dict()
+        return d
 
 
 @dataclass(frozen=True)

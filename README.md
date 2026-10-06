@@ -147,6 +147,26 @@ for f in scan("path/to/environment"):
 
 Adapters, `detect_collisions`, `DetectConfig`, and JSON output: **[docs/library.md](https://github.com/d-n-ust/preflight-analytics/blob/main/docs/library.md)**.
 
+## When both metrics are legitimate
+
+Some forks are deliberate: Finance's marketing spend counts every channel, Growth's leaves out
+partnerships, and both are right for their purpose. Declare which business words each metric answers,
+and when, in the `meta` the semantic layer already has:
+
+```yaml
+config:
+  meta:
+    owner: Growth
+    terms:
+      - term: marketing spend
+        reading: acquisition channels only, partnerships left out
+        when: always            # always | {for: [teams]} | on_request
+```
+
+preflight then reports the fork as resolved, with its decision, and fails only on forks nobody has
+decided. An agent asks the same function what a bare word means for its user (`preflight.readings`).
+Details: **[docs/catalog.md](https://github.com/d-n-ust/preflight-analytics/blob/main/docs/catalog.md#resolving-a-fork-with-metaterms)**.
+
 ## Guardrail (CI / pre-commit)
 
 ```bash

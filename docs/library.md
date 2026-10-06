@@ -45,6 +45,27 @@ Each finding is a frozen `Finding`: a `type`, a `danger` (`high` / `medium` / `l
 `as_dicts()` render them for JSON. The seven types, with a worked example and fix for each, are in
 [catalog.md](catalog.md).
 
+## Resolve forks, and answer a bare word
+
+When metrics declare `meta.terms` (see [catalog.md](catalog.md#resolving-a-fork-with-metaterms)),
+`detect_collisions` attaches a `Resolution` to every fork between metrics: `status` (`resolved` or
+`unresolved`), `how` (`rule` or `vocabulary`), the per-team `outcomes`, the `problems`, and drafted
+readings. `Finding.fails` is what CI acts on.
+
+The same decision is available at question time, so an agent and CI cannot disagree:
+
+```python
+from preflight import load_metricflow, readings
+
+facts = load_metricflow("models/")
+outcome = readings(facts, "marketing spend", team="Product")
+outcome.action      # "one" | "show_all" | "ask"
+outcome.metrics     # ("marketing_spend",)
+outcome.readings    # ("every channel, including partnerships",)
+```
+
+`readings` returns None when no metric claims the word.
+
 ## Package layout
 
 Pure transforms, I/O at the edges — every stage tests in isolation and the pairwise work is
@@ -57,3 +78,5 @@ parallel-safe (nothing mutates).
 | `adapters.py` | `facts_from_*` (pure, content in) + `adapt_*` (thin file readers) + `load_env` |
 | `gate.py` | the confusability gate: lexical (stdlib) or embeddings (optional) |
 | `detect.py` | `classify` one pair, build edges, cluster, rank — composed by `detect_collisions` |
+| `terms.py` | the one reader of the `meta.terms` convention, shared by every dialect |
+| `resolve.py` | resolution of forks from declarations, DECLARED_FORK / INVALID_TERM, and `readings` (pure) |

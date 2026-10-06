@@ -6,6 +6,26 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Resolving a fork with `meta.terms`.** Each metric can declare, in the `meta` its semantic layer
+  already carries (MetricFlow and dbt `config.meta`, older dbt `meta`, Cube `meta`), which business
+  words it answers and when: `always`, `{for: [teams]}`, or `on_request`. The resolution follows from
+  the declarations: one metric answers a word, use it; several, show them all; none, ask. A fork is
+  resolved when every member declares its terms with a valid `when`, or when the members claim
+  different words. An unresolved fork fails CI whatever its severity; a resolved one is reported with
+  its decision; a project that declares no terms sees no change. Unresolved forks come with a drafted
+  `reading` from the filter ("leaves out channel = partnerships").
+- **`DECLARED_FORK`**: a word claimed by metrics that no structural rule pairs, so a fork across
+  different measures (`revenue` as MRR or bookings) is found from the declarations alone.
+- **`INVALID_TERM`**: a declaration that cannot be applied, such as a team that owns no metric or a
+  `when` that is not one of the three values.
+- **`preflight.readings(facts, word, team)`**: what a bare word resolves to for a team, with each
+  metric's reading, for an agent to call at question time.
+
+### Fixed
+- The MetricFlow adapter cited no source, so its findings had no `path:line`. Metrics and measures
+  are now cited to the line that defines them, as the dbt adapters already did.
+
 ## [0.4.0] — 2026-08-21
 
 ### Added

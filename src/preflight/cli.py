@@ -20,7 +20,7 @@ from .dbt_manifest import load_dbt_manifest
 from .dbt_sql import load_dbt_project
 from .detect import detect_collisions
 from .metricflow import load_metricflow
-from .model import DANGER_RANK, Finding
+from .model import DANGER_RANK, Finding, Resolution
 
 _LEVELS = ("high", "medium", "low")
 _LOADERS = {"env": load_env, "metricflow": load_metricflow, "dbt-manifest": load_dbt_manifest,
@@ -31,32 +31,75 @@ def format_json(findings: list[Finding]) -> str:
     return json.dumps([f.to_dict() for f in findings], indent=2)
 
 
+def _who(team: str | None) -> str:
+    return team if team is not None else "anyone else"
+
+
+def _resolution_lines(r: Resolution) -> list[str]:
+    """The decision (or what is missing), in plain words under the finding."""
+    if r.status == "unresolved":
+        lines = [f"      unresolved: {p}" for p in r.problems]
+        lines += [f"      suggested reading for {m}: {text}" for m, text in r.suggestions]
+        return lines
+    if r.how == "vocabulary":
+        return [f"      resolved by vocabulary: the metrics answer different words ({', '.join(r.terms)})"]
+    lines = []
+    for term, outcomes in r.outcomes:
+        parts = []
+        for o in outcomes:
+            what = {"one": o.metrics[0] if o.metrics else "", "show_all": "show " + " and ".join(o.metrics),
+                    "ask": "ask (" + " or ".join(o.metrics) + ")"}[o.action]
+            parts.append(f"{_who(o.team)} → {what}")
+        lines.append(f"      resolved by rule — '{term}': " + "; ".join(parts))
+    return lines
+
+
+def _finding_lines(f: Finding, detail: bool, read_line: Callable[[str, int], str] | None) -> list[str]:
+    anchor = next((it.source for it in f.items if it.source is not None), None)
+    loc = f"{anchor.path}:{anchor.line}: " if anchor else ""
+    items = "  ~  ".join(f"{it.label}[{it.layer[:3]}]" for it in f.items)
+    lines = [f"  {loc}[{f.type}] {items}", f"      {f.note}"]
+    if f.resolution is not None:
+        lines += _resolution_lines(f.resolution)
+    if detail:
+        for it in f.items:
+            if it.source is None:
+                continue
+            site = f"{it.source.path}:{it.source.line}"
+            src = read_line(it.source.path, it.source.line).strip() if read_line else it.label
+            lines.append(f"      {site:<32} {src}")
+    return lines
+
+
 def format_text(findings: list[Finding], detail: bool = False,
                 read_line: Callable[[str, int], str] | None = None) -> str:
     """Human-readable findings. Each finding is anchored to its first source as `path:line:`
     (the linter convention). In `detail`, every colliding site is listed; when `read_line` is
     supplied it prints the offending source line too. Kept pure — the file reader is injected, so
-    the formatter tests without touching the filesystem."""
+    the formatter tests without touching the filesystem.
+
+    When the layer declares `meta.terms`, forks are grouped by resolution: unresolved first (they
+    fail), then the findings resolution does not apply to (by danger, as before), then the resolved
+    forks with their decision. Without declarations the output is exactly as before."""
     by = Counter(f.danger for f in findings)
-    lines = [f"{len(findings)} findings — high {by['high']}, medium {by['medium']}, low {by['low']}"]
-    for level in _LEVELS:
-        rows = [f for f in findings if f.danger == level]
+    head = f"{len(findings)} findings — high {by['high']}, medium {by['medium']}, low {by['low']}"
+    lines = []
+    if any(f.resolution is not None for f in findings):
+        unresolved = [f for f in findings if f.resolution is not None and f.resolution.status == "unresolved"]
+        resolved = [f for f in findings if f.resolution is not None and f.resolution.status == "resolved"]
+        other = [f for f in findings if f.resolution is None]
+        head += f" (unresolved {len(unresolved)}, resolved {len(resolved)}, other {len(other)})"
+        groups = [("UNRESOLVED", unresolved), *[(lv.upper(), [f for f in other if f.danger == lv])
+                                                for lv in _LEVELS], ("RESOLVED", resolved)]
+    else:
+        groups = [(lv.upper(), [f for f in findings if f.danger == lv]) for lv in _LEVELS]
+    lines.append(head)
+    for name, rows in groups:
         if not rows:
             continue
-        lines.append(f"\n{level.upper()} ({len(rows)})")
+        lines.append(f"\n{name} ({len(rows)})")
         for f in rows:
-            anchor = next((it.source for it in f.items if it.source is not None), None)
-            loc = f"{anchor.path}:{anchor.line}: " if anchor else ""
-            items = "  ~  ".join(f"{it.label}[{it.layer[:3]}]" for it in f.items)
-            lines.append(f"  {loc}[{f.type}] {items}")
-            lines.append(f"      {f.note}")
-            if detail:
-                for it in f.items:
-                    if it.source is None:
-                        continue
-                    site = f"{it.source.path}:{it.source.line}"
-                    src = read_line(it.source.path, it.source.line).strip() if read_line else it.label
-                    lines.append(f"      {site:<32} {src}")
+            lines += _finding_lines(f, detail, read_line)
     return "\n".join(lines)
 
 
@@ -69,11 +112,16 @@ def _read_line(path: str, line: int) -> str:
 
 
 def exit_code(findings: list[Finding], fail_on: str) -> int:
-    """1 if any finding is at least as dangerous as `fail_on`, else 0. `fail_on='none'` never fails."""
+    """1 if any finding fails, else 0. `fail_on='none'` never fails.
+
+    A fork with a resolution fails exactly when it is unresolved, whatever its danger: an undecided
+    LOW fork is still a number an agent picks silently. Every other finding fails when it is at
+    least as dangerous as `fail_on`, as before."""
     if fail_on == "none":
         return 0
     threshold = DANGER_RANK[fail_on]
-    return 1 if any(DANGER_RANK[f.danger] <= threshold for f in findings) else 0
+    return 1 if any(f.resolution.status == "unresolved" if f.resolution is not None
+                    else DANGER_RANK[f.danger] <= threshold for f in findings) else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -108,7 +156,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2                                       # artifact is missing (e.g. scanned before dbt parse)
     findings = detect_collisions(facts, gate=args.gate)
     threshold = DANGER_RANK[args.min_danger]
-    findings = [f for f in findings if DANGER_RANK[f.danger] <= threshold]
+    # An unresolved fork is never hidden by --min-danger: it fails, so it must be on screen.
+    findings = [f for f in findings if DANGER_RANK[f.danger] <= threshold
+                or (f.resolution is not None and f.resolution.status == "unresolved")]
     if args.fmt == "json":
         print(format_json(findings))
     else:

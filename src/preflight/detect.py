@@ -33,6 +33,7 @@ from .model import (
     GroundingFact,
     Item,
 )
+from .resolve import resolve_findings
 from .scope import is_subset, scope_equal, subsumes
 
 Similarity = Callable[[GroundingFact, GroundingFact], float]
@@ -434,4 +435,4 @@ def detect_collisions(facts: Iterable[GroundingFact], *, gate: str = "auto", mod
              + _warehouse_synonym_edges(warehouse, similarity, config))
     findings = (_cluster(edges, by_id) + _overloaded_column_findings(warehouse, config)
                 + _version_twin_findings(facts, config))
-    return rank(findings)
+    return rank(resolve_findings(findings, facts))

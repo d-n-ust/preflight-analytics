@@ -14,13 +14,15 @@ Two MetricFlow-specific translations happen here:
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
 
-from .adapters import additivity, gate_text
-from .model import GroundingFact
+from .adapters import additivity, gate_text, line_of_definition
+from .model import GroundingFact, Source
 from .scope import build_scope
+from .terms import claims_from_meta, meta_of, owner_from_meta
 
 _REF = re.compile(r"(?:ref|source)\(\s*(?:['\"][^'\"]+['\"]\s*,\s*)?['\"]([^'\"]+)['\"]")
 _JINJA = re.compile(r"\{\{\s*(.*?)\s*\}\}")
@@ -113,23 +115,28 @@ def facts_from_metricflow(semantic_models: list[dict], metrics: list[dict]) -> l
         tp = m.get("type_params", {}) or {}
         scope = _parse_filter(m.get("filter"))
         text = gate_text(name, m.get("description", ""))
+        meta = meta_of(m)
+        owner, claims = owner_from_meta(meta), claims_from_meta(meta)
         if mtype == "simple":
             mi = index.get(_measure_ref(tp.get("measure")) or "", {})
             facts.append(GroundingFact(
                 id=f"mf:{name}", label=name, layer="semantic", kind="metric",
                 agg=mi.get("agg"), measure=mi.get("expr"), base=mi.get("base"), entity=mi.get("entity"),
-                additive=additivity(mi.get("agg")), scope=scope, text=text))
+                additive=additivity(mi.get("agg")), scope=scope, text=text,
+                owner=owner, claims=claims))
         elif mtype == "ratio":
             num, den = _measure_ref(tp.get("numerator")), _measure_ref(tp.get("denominator"))
             mi = index.get(num or "", {})
             facts.append(GroundingFact(
                 id=f"mf:{name}", label=name, layer="semantic", kind="metric",
                 agg="ratio", measure=f"{num}/{den}", base=mi.get("base"), entity=mi.get("entity"),
-                derived=True, scope=scope, text=text))
+                derived=True, scope=scope, text=text,
+                owner=owner, claims=claims))
         else:                                   # derived | cumulative
             facts.append(GroundingFact(
                 id=f"mf:{name}", label=name, layer="semantic", kind="metric",
-                measure=tp.get("expr"), derived=True, scope=scope, text=text))
+                measure=tp.get("expr"), derived=True, scope=scope, text=text,
+                owner=owner, claims=claims))
 
     for sm in semantic_models:
         base, entity = _source_table(sm), _primary_entity(sm)
@@ -158,18 +165,34 @@ def load_metricflow(path: str | Path) -> list[GroundingFact]:
     files = [p] if p.is_file() else sorted(p.rglob("*.yml")) + sorted(p.rglob("*.yaml"))
     semantic_models: list[dict] = []
     metrics: list[dict] = []
+    file_of: dict[str, tuple[str, str]] = {}   # label -> (path, text), to cite each fact to its line
     for f in files:
         try:
-            docs = list(yaml.safe_load_all(f.read_text()))
+            text = f.read_text()
+            docs = list(yaml.safe_load_all(text))
         except (OSError, yaml.YAMLError):
             continue
         for doc in docs:
             if not isinstance(doc, dict):
                 continue
-            semantic_models += doc.get("semantic_models") or []
-            metrics += doc.get("metrics") or []
-            if "semantic_model" in doc:        # standalone multi-document form (singular)
-                semantic_models.append(doc["semantic_model"])
-            if "metric" in doc:
-                metrics.append(doc["metric"])
-    return facts_from_metricflow(semantic_models, metrics)
+            found_sms = list(doc.get("semantic_models") or []) + (
+                [doc["semantic_model"]] if "semantic_model" in doc else [])   # standalone form (singular)
+            found_mets = list(doc.get("metrics") or []) + ([doc["metric"]] if "metric" in doc else [])
+            semantic_models += found_sms
+            metrics += found_mets
+            for sm in found_sms:               # a measure is cited to its semantic model's file
+                for meas in sm.get("measures") or []:
+                    file_of.setdefault(meas.get("name"), (str(f), text))
+            for mt in found_mets:              # a metric's own file wins over the measure's
+                file_of[mt.get("name")] = (str(f), text)
+    return [_cited(fact, file_of) for fact in facts_from_metricflow(semantic_models, metrics)]
+
+
+def _cited(fact: GroundingFact, file_of: dict[str, tuple[str, str]]) -> GroundingFact:
+    """The fact with the file and line it is defined at, as the dbt adapters cite: a finding names
+    the line an engineer edits. Unchanged when the definition cannot be located."""
+    if fact.label not in file_of:
+        return fact
+    path, text = file_of[fact.label]
+    line = line_of_definition(text, fact.label)
+    return replace(fact, source=Source(path, line)) if line is not None else fact

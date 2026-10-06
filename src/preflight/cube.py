@@ -20,6 +20,7 @@ from sqlglot.errors import SqlglotError
 from .adapters import additivity, entity_from_base, with_yaml_sources
 from .model import GroundingFact
 from .scope import build_scope
+from .terms import claims_from_meta, meta_of, owner_from_meta
 
 _CUBE_AGG = {"sum": "sum", "count": "count", "countdistinct": "count_distinct",
              "count_distinct": "count_distinct", "avg": "avg", "min": "min", "max": "max"}
@@ -71,7 +72,7 @@ def _base(cube_sql: str | None, sql_table: str | None) -> str | None:
     return None
 
 
-def _fact(cube: str, base, entity, name, mtype, msql, filters) -> GroundingFact:
+def _fact(cube: str, base, entity, name, mtype, msql, filters, meta: dict | None = None) -> GroundingFact:
     t = (mtype or "").lower()
     agg = _CUBE_AGG.get(t)
     measure, derived = _measure_column(msql)
@@ -79,7 +80,8 @@ def _fact(cube: str, base, entity, name, mtype, msql, filters) -> GroundingFact:
     return GroundingFact(
         id=f"cube:{cube}.{name}", label=name, layer="semantic", kind="metric",
         agg=agg, measure=measure, base=base, entity=entity, additive=additivity(agg),
-        scope=_scope(filters), derived=derived, text=f"{name} in cube {cube}")
+        scope=_scope(filters), derived=derived, text=f"{name} in cube {cube}",
+        owner=owner_from_meta(meta or {}), claims=claims_from_meta(meta or {}))
 
 
 # ── YAML ───────────────────────────────────────────────────────────────────────────────────────--
@@ -91,7 +93,7 @@ def facts_from_cube_yaml(doc: dict) -> list[GroundingFact]:
         entity = entity_from_base(base) or name
         for m in cube.get("measures", []) or []:
             out.append(_fact(name, base, entity, m.get("name"), m.get("type"),
-                             m.get("sql"), m.get("filters")))
+                             m.get("sql"), m.get("filters"), meta_of(m)))
     return out
 
 

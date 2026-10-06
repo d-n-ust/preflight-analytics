@@ -18,6 +18,8 @@ query time. Fix HIGH first. The examples below use dbt MetricFlow YAML; the same
 | [NAME_COLLISION](#name_collision) | two names read alike, or one column name reused across tables, meaning different things | medium / low |
 | [DUPLICATE](#duplicate) | the same thing under two names | low |
 | [SIBLING](#sibling) | the same measure under incomparable scopes | low |
+| [DECLARED_FORK](#resolving-a-fork-with-metaterms) | a word claimed in `meta.terms` by metrics the definitions do not pair | medium |
+| [INVALID_TERM](#resolving-a-fork-with-metaterms) | a `meta.terms` declaration that cannot be applied | high |
 
 ---
 
@@ -285,6 +287,63 @@ same mistake wearing different costumes: **a scope or a cut that belongs in a di
 in a metric's name or its SQL.** The fix is almost always to expose that choice as a dimension or an
 explicit, governed filter, leaving one canonical metric per concept. That is also what makes a layer
 legible to an agent: one name per concept, and every narrowing visible as an argument.
+
+## Resolving a fork with `meta.terms`
+
+Sometimes both metrics are legitimate. Finance needs marketing spend over every channel, because it
+must reconcile to the ledger; Growth needs it without partnerships, which bring in no customers. Neither
+should be removed. What is missing is a decision: when someone says "marketing spend", which one
+answers?
+
+That decision is written on the metrics, in the free-form `meta` every semantic layer already has
+(MetricFlow and dbt `config.meta`, older dbt `meta`, Cube `meta`). The definitions stay valid in their
+own tool, which ignores `meta`.
+
+```yaml
+metrics:
+  - name: marketing_spend
+    config:
+      meta:
+        owner: Finance
+        terms:
+          - term: marketing spend
+            synonyms: [total marketing spend]
+            reading: every channel, including partnerships
+            when: always
+  - name: acquisition_spend
+    filter: "{{ Dimension('spend_row__channel') }} != 'partnerships'"
+    config:
+      meta:
+        owner: Growth
+        terms:
+          - term: marketing spend
+            reading: acquisition channels only, partnerships left out
+            when: always
+```
+
+`when` takes one of three values:
+
+| `when` | the metric answers the bare word |
+|---|---|
+| `always` | for anyone |
+| `{for: [Growth, Finance]}` | when the person asking is in one of these teams (teams are the `owner` values in the layer) |
+| `on_request` | never; it is a valid reading, chosen only when the user names it |
+
+The resolution is not written anywhere; it follows from the declarations. For a word and a team, take
+the metrics that answer it: **one** answers, use it and mention the others; **several** answer, show
+them all; **none** answers, ask. Two declarations therefore cannot contradict each other: both saying
+`always` is the decision to show both figures.
+
+A fork is **resolved** when every member declares its terms and every shared word has a valid `when`
+on each claim, or when the members claim different words (resolved by vocabulary). Otherwise it is
+**unresolved**, and the report says what is missing and drafts a `reading` from the filter
+("leaves out channel = partnerships") for a person to edit. An unresolved fork fails CI whatever its
+severity; a resolved one is reported with its decision. A project that declares no terms sees no change.
+
+Two findings come only from declarations: **DECLARED_FORK**, a word claimed by metrics that no
+structural rule pairs (`revenue` claimed by both `mrr` and `bookings`, which share no measure), and
+**INVALID_TERM**, a claim that cannot be applied (an unknown team, a `when` that is not one of the
+three).
 
 ## FACT_TWIN
 

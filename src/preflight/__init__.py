@@ -44,15 +44,23 @@ from .model import (
     Finding,
     GroundingFact,
     Item,
+    Outcome,
     Recovered,
+    Resolution,
     Source,
+    TermClaim,
 )
+from .resolve import readings, resolve_findings, suggested_reading, teams_of
+from .terms import claims_from_meta, meta_of
 
 __all__ = [
     # high-level
     "scan", "as_dicts", "detect_collisions",
     # value types
     "GroundingFact", "Finding", "Item", "Classification", "Recovered", "DetectConfig", "Source",
+    "TermClaim", "Resolution", "Outcome",
+    # resolving forks with `meta.terms` (and answering a bare word at question time)
+    "resolve_findings", "readings", "suggested_reading", "teams_of", "claims_from_meta", "meta_of",
     # adapters (I/O)
     "load_env", "adapt_semantic", "adapt_warehouse", "adapt_docs", "adapt_queries",
     # adapters (pure)

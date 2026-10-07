@@ -82,7 +82,13 @@ __all__ = [
     "classify", "partition", "rank", "is_plumbing", "make_gate",
 ]
 
-__version__ = "0.1.0"
+# Read from the installed package, so it cannot fall behind pyproject.toml again: it said 0.1.0
+# through three releases.
+try:
+    from importlib.metadata import version as _version
+    __version__ = _version("preflight-analytics")
+except Exception:                                   # noqa: BLE001 — running from an uninstalled source tree
+    __version__ = "0.0.0+unknown"
 
 
 def scan(env_dir: str | Path, *, gate: str = "auto", model=None,

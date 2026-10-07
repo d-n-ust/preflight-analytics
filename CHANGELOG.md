@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-10-07
+
 ### Added
 - **Resolving a fork with `meta.terms`.** Each metric can declare, in the `meta` its semantic layer
   already carries (MetricFlow and dbt `config.meta`, older dbt `meta`, Cube `meta`), which business
@@ -30,6 +32,8 @@ All notable changes are documented here. The format follows
   `cannot read <path>: <reason>` and exits 2, as it does for a missing artifact. A directory scan
   that previously passed because it silently skipped malformed YAML will now fail until the file is
   fixed.
+- `preflight.__version__` reported 0.1.0 through three releases; it is now read from the installed
+  package.
 - The MetricFlow adapter cited no source, so its findings had no `path:line`. Metrics and measures
   are now cited to the line that defines them, as the dbt adapters already did.
 
